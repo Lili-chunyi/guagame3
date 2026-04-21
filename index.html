@@ -1,0 +1,576 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>大鱼吃小鱼</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            background: linear-gradient(180deg, #0a1628 0%, #1a3a5c 50%, #2d5a7b 100%);
+            font-family: 'Microsoft YaHei', Arial, sans-serif;
+            overflow: hidden;
+        }
+        
+        h1 {
+            color: #7ec8e3;
+            text-shadow: 0 0 10px rgba(126, 200, 227, 0.5);
+            margin-bottom: 15px;
+            font-size: 32px;
+        }
+        
+        .game-container {
+            position: relative;
+            border-radius: 12px;
+            box-shadow: 0 0 30px rgba(0, 150, 200, 0.3),
+                        inset 0 0 60px rgba(0, 100, 150, 0.2);
+            border: 3px solid #3a7ca5;
+        }
+        
+        canvas {
+            display: block;
+            border-radius: 10px;
+            cursor: none;
+        }
+        
+        .tip {
+            color: #a8d4e6;
+            margin-top: 15px;
+            font-size: 14px;
+            opacity: 0.8;
+        }
+    </style>
+</head>
+<body>
+    <h1>🐠 大鱼吃小鱼 🐟</h1>
+    <div class="game-container">
+        <canvas id="gameCanvas" width="1000" height="600"></canvas>
+    </div>
+    <p class="tip">移动鼠标控制鱼儿方向</p>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        
+        const CANVAS_WIDTH = 1000;
+        const CANVAS_HEIGHT = 600;
+        const PADDING = 10;
+        
+        const FISH_LEVELS = {
+            1: { emoji: '🐟', size: 24 },
+            2: { emoji: '🐠', size: 28 },
+            3: { emoji: '🐡', size: 34 },
+            4: { emoji: '🐙', size: 42 },
+            5: { emoji: '🐋', size: 52 },
+            6: { emoji: '🦈', size: 64 },
+            7: { emoji: '🐳', size: 78 },
+            8: { emoji: '🐉', size: 94 },
+            9: { emoji: '🦑', size: 112 },
+            10: { emoji: '🐊', size: 132 }
+        };
+        
+        const AI_FISH_LEVELS = {
+            1: { emoji: ['🐟', '🐟'], size: 18 },
+            2: { emoji: ['🐠', '🐠'], size: 22 },
+            3: { emoji: ['🐡', '🐟'], size: 28 },
+            4: { emoji: ['🐙', '🐡'], size: 36 },
+            5: { emoji: ['🐋', '🐙'], size: 46 },
+            6: { emoji: ['🦈', '🐋'], size: 58 },
+            7: { emoji: ['🐳', '🦈'], size: 72 },
+            8: { emoji: ['🐉', '🐳'], size: 88 },
+            9: { emoji: ['🦑', '🐉'], size: 106 },
+            10: { emoji: ['🐊', '🦑'], size: 126 }
+        };
+        
+        const DECORATIONS = ['🌿', '⭐', '🪸', '🐚'];
+        
+        let gameState = 'running';
+        let score = 0;
+        let playerFish;
+        let aiFishes = [];
+        let decorations = [];
+        let bubbles = [];
+        let floatingTexts = [];
+        let evolutionMessage = null;
+        let mouseX = CANVAS_WIDTH / 2;
+        let mouseY = CANVAS_HEIGHT / 2;
+        
+        class PlayerFish {
+            constructor() {
+                this.x = CANVAS_WIDTH / 2;
+                this.y = CANVAS_HEIGHT / 2;
+                this.level = 1;
+                this.eatenCount = 0;
+                this.speed = 5;
+                this.wobble = 0;
+                this.emoji = FISH_LEVELS[1].emoji;
+            }
+            
+            getEmoji() {
+                return this.emoji;
+            }
+            
+            getSize() {
+                return FISH_LEVELS[this.level].size;
+            }
+            
+            getRadius() {
+                return this.getSize() * 0.35;
+            }
+            
+            getEvolvedCount() {
+                return Math.floor((this.level + 1) / 2) + 2;
+            }
+            
+            update() {
+                const dx = mouseX - this.x;
+                const dy = mouseY - this.y;
+                const distance = Math.sqrt(dx * dx + dy * dy);
+                
+                if (distance > 5) {
+                    const moveX = (dx / distance) * this.speed;
+                    const moveY = (dy / distance) * this.speed;
+                    this.x += moveX;
+                    this.y += moveY;
+                }
+                
+                this.x = Math.max(PADDING + this.getRadius(), 
+                                 Math.min(CANVAS_WIDTH - PADDING - this.getRadius(), this.x));
+                this.y = Math.max(PADDING + this.getRadius(), 
+                                 Math.min(CANVAS_HEIGHT - PADDING - this.getRadius(), this.y));
+                
+                this.wobble += 0.15;
+            }
+            
+            draw() {
+                const size = this.getSize();
+                const wobbleY = Math.sin(this.wobble) * 2;
+                
+                ctx.font = `${size}px Arial`;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                
+                const flip = mouseX < this.x;
+                
+                ctx.save();
+                ctx.translate(this.x, this.y + wobbleY);
+                if (flip) {
+                    ctx.scale(-1, 1);
+                }
+                ctx.fillText(this.getEmoji(), 0, 0);
+                ctx.restore();
+                
+                ctx.shadowColor = 'rgba(255, 255, 255, 0.3)';
+                ctx.shadowBlur = 15;
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.1)';
+                ctx.beginPath();
+                ctx.arc(this.x, this.y + wobbleY, this.getRadius(), 0, Math.PI * 2);
+                ctx.fill();
+                ctx.shadowBlur = 0;
+            }
+            
+            canEat(aiFish) {
+                return this.getSize() > aiFish.getSize();
+            }
+            
+            evolve() {
+                if (this.level < 10) {
+                    this.level++;
+                    this.eatenCount = 0;
+                    this.emoji = FISH_LEVELS[this.level].emoji;
+                    evolutionMessage = {
+                        text: `进化！→ ${this.getEmoji()}`,
+                        time: 60
+                    };
+                }
+            }
+        }
+        
+        class AIFish {
+            constructor(avoidPlayer = false, maxLevel = 10) {
+                this.level = Math.floor(Math.random() * maxLevel) + 1;
+                this.x = Math.random() * (CANVAS_WIDTH - 100) + 50;
+                this.y = Math.random() * (CANVAS_HEIGHT - 100) + 50;
+                this.vx = (Math.random() - 0.5) * 4;
+                this.vy = (Math.random() - 0.5) * 4;
+                this.speedChangeTimer = Math.floor(Math.random() * 60) + 30;
+                this.wobble = Math.random() * Math.PI * 2;
+                this.emoji = this.getRandomEmoji();
+                
+                if (avoidPlayer && playerFish) {
+                    const dx = this.x - playerFish.x;
+                    const dy = this.y - playerFish.y;
+                    const distance = Math.sqrt(dx * dx + dy * dy);
+                    if (distance < 150) {
+                        this.x = dx > 0 ? this.x + 200 : this.x - 200;
+                        this.y = dy > 0 ? this.y + 200 : this.y - 200;
+                        this.x = Math.max(50, Math.min(CANVAS_WIDTH - 50, this.x));
+                        this.y = Math.max(50, Math.min(CANVAS_HEIGHT - 50, this.y));
+                    }
+                }
+            }
+            
+            getRandomEmoji() {
+                const emojis = AI_FISH_LEVELS[this.level].emoji;
+                return emojis[Math.floor(Math.random() * emojis.length)];
+            }
+            
+            getEmoji() {
+                return this.emoji;
+            }
+            
+            getSize() {
+                return AI_FISH_LEVELS[this.level].size;
+            }
+            
+            getRadius() {
+                return this.getSize() * 0.35;
+            }
+            
+            update() {
+                this.speedChangeTimer--;
+                if (this.speedChangeTimer <= 0) {
+                    this.vx = (Math.random() - 0.5) * 4;
+                    this.vy = (Math.random() - 0.5) * 4;
+                    this.speedChangeTimer = Math.floor(Math.random() * 60) + 30;
+                }
+                
+                this.x += this.vx;
+                this.y += this.vy;
+                this.wobble += 0.1;
+                
+                if (this.x < PADDING + this.getRadius() || 
+                    this.x > CANVAS_WIDTH - PADDING - this.getRadius()) {
+                    this.vx *= -1;
+                    this.x = Math.max(PADDING + this.getRadius(), 
+                                     Math.min(CANVAS_WIDTH - PADDING - this.getRadius(), this.x));
+                }
+                if (this.y < PADDING + this.getRadius() || 
+                    this.y > CANVAS_HEIGHT - PADDING - this.getRadius()) {
+                    this.vy *= -1;
+                    this.y = Math.max(PADDING + this.getRadius(), 
+                                     Math.min(CANVAS_HEIGHT - PADDING - this.getRadius(), this.y));
+                }
+            }
+            
+            draw() {
+                const size = this.getSize();
+                const wobbleY = Math.sin(this.wobble) * 2;
+                
+                ctx.font = `${size}px Arial`;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                
+                const flip = this.vx < 0;
+                
+                ctx.save();
+                ctx.translate(this.x, this.y + wobbleY);
+                if (flip) {
+                    ctx.scale(-1, 1);
+                }
+                ctx.fillText(this.getEmoji(), 0, 0);
+                ctx.restore();
+            }
+        }
+        
+        class Decoration {
+            constructor() {
+                this.emoji = DECORATIONS[Math.floor(Math.random() * DECORATIONS.length)];
+                this.x = Math.random() * CANVAS_WIDTH;
+                this.y = Math.random() * CANVAS_HEIGHT;
+                this.size = Math.random() * 20 + 20;
+                this.swayOffset = Math.random() * Math.PI * 2;
+                this.swaySpeed = Math.random() * 0.02 + 0.01;
+            }
+            
+            update() {
+                this.swayOffset += this.swaySpeed;
+            }
+            
+            draw() {
+                const sway = Math.sin(this.swayOffset) * 5;
+                
+                ctx.font = `${this.size}px Arial`;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.globalAlpha = 0.7;
+                ctx.fillText(this.emoji, this.x + sway, this.y);
+                ctx.globalAlpha = 1;
+            }
+        }
+        
+        class Bubble {
+            constructor() {
+                this.reset();
+            }
+            
+            reset() {
+                this.x = Math.random() * CANVAS_WIDTH;
+                this.y = CANVAS_HEIGHT + 20;
+                this.size = Math.random() * 15 + 8;
+                this.speed = Math.random() * 1.5 + 0.5;
+                this.wobbleOffset = Math.random() * Math.PI * 2;
+            }
+            
+            update() {
+                this.y -= this.speed;
+                this.wobbleOffset += 0.05;
+                
+                if (this.y < -20) {
+                    this.reset();
+                }
+            }
+            
+            draw() {
+                const wobble = Math.sin(this.wobbleOffset) * 3;
+                
+                ctx.font = `${this.size}px Arial`;
+                ctx.textAlign = 'center';
+                ctx.globalAlpha = 0.5;
+                ctx.fillText('💧', this.x + wobble, this.y);
+                ctx.globalAlpha = 1;
+            }
+        }
+        
+        class FloatingText {
+            constructor(x, y, text) {
+                this.x = x;
+                this.y = y;
+                this.text = text;
+                this.life = 18;
+                this.vy = -2;
+            }
+            
+            update() {
+                this.y += this.vy;
+                this.life--;
+            }
+            
+            draw() {
+                const alpha = this.life / 18;
+                ctx.font = 'bold 24px Arial';
+                ctx.textAlign = 'center';
+                ctx.fillStyle = `rgba(255, 255, 100, ${alpha})`;
+                ctx.fillText(this.text, this.x, this.y);
+            }
+        }
+        
+        function initGame() {
+            gameState = 'running';
+            score = 0;
+            playerFish = new PlayerFish();
+            aiFishes = [];
+            decorations = [];
+            bubbles = [];
+            floatingTexts = [];
+            evolutionMessage = null;
+            
+            for (let i = 0; i < 15; i++) {
+                aiFishes.push(new AIFish(true, 5));
+            }
+            
+            for (let i = 0; i < 8; i++) {
+                decorations.push(new Decoration());
+            }
+            
+            for (let i = 0; i < 6; i++) {
+                const bubble = new Bubble();
+                bubble.y = Math.random() * CANVAS_HEIGHT;
+                bubbles.push(bubble);
+            }
+        }
+        
+        function drawBackground() {
+            const gradient = ctx.createLinearGradient(0, 0, 0, CANVAS_HEIGHT);
+            gradient.addColorStop(0, '#1a3a5c');
+            gradient.addColorStop(0.5, '#2d5a7b');
+            gradient.addColorStop(1, '#1e4d6b');
+            ctx.fillStyle = gradient;
+            ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+            
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+            ctx.lineWidth = 2;
+            for (let i = 0; i < 5; i++) {
+                const baseY = 80 + i * 110;
+                ctx.beginPath();
+                for (let x = 0; x <= CANVAS_WIDTH; x += 10) {
+                    const y = baseY + Math.sin(x / 60 + Date.now() / 800 + i) * 15;
+                    if (x === 0) ctx.moveTo(x, y);
+                    else ctx.lineTo(x, y);
+                }
+                ctx.stroke();
+            }
+        }
+        
+        function drawUI() {
+            ctx.font = 'bold 22px Arial';
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'top';
+            
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.4)';
+            ctx.fillRect(10, 10, 200, 90);
+            
+            ctx.fillStyle = '#fff';
+            ctx.fillText(`得分: ${score}`, 20, 20);
+            
+            ctx.fillText(`等级: ${playerFish.level}/10 ${playerFish.getEmoji()}`, 20, 50);
+            
+            ctx.fillText(`进化: ${playerFish.eatenCount}/${playerFish.getEvolvedCount()}`, 20, 80);
+            
+            if (evolutionMessage) {
+                ctx.font = 'bold 36px Arial';
+                ctx.textAlign = 'center';
+                ctx.fillStyle = `rgba(255, 255, 100, ${evolutionMessage.time / 60})`;
+                ctx.fillText(evolutionMessage.text, CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 - 50);
+            }
+        }
+        
+        function drawGameOver() {
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+            ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+            
+            ctx.font = 'bold 48px Arial';
+            ctx.textAlign = 'center';
+            ctx.fillStyle = '#ff6b6b';
+            ctx.fillText('游戏结束', CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 - 60);
+            
+            ctx.font = 'bold 28px Arial';
+            ctx.fillStyle = '#fff';
+            ctx.fillText(`最终得分: ${score}`, CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2);
+            
+            ctx.font = 'bold 24px Arial';
+            ctx.fillStyle = '#7ec8e3';
+            ctx.fillText('点击屏幕重新开始', CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 + 60);
+        }
+        
+        function checkCollision(fish1, fish2) {
+            const dx = fish1.x - fish2.x;
+            const dy = fish1.y - fish2.y;
+            const distance = Math.sqrt(dx * dx + dy * dy);
+            return distance < (fish1.getRadius() + fish2.getRadius());
+        }
+        
+        function spawnNewFish() {
+            let maxLevel;
+            if (playerFish.level <= 2) {
+                maxLevel = 5;
+            } else if (playerFish.level <= 4) {
+                maxLevel = 7;
+            } else {
+                maxLevel = 10;
+            }
+            
+            let newFish;
+            let attempts = 0;
+            do {
+                newFish = new AIFish(true, maxLevel);
+                attempts++;
+            } while (checkCollision(newFish, playerFish) && attempts < 10);
+            aiFishes.push(newFish);
+        }
+        
+        function update() {
+            if (gameState !== 'running') return;
+            
+            playerFish.update();
+            
+            decorations.forEach(d => d.update());
+            bubbles.forEach(b => b.update());
+            
+            for (let i = aiFishes.length - 1; i >= 0; i--) {
+                const aiFish = aiFishes[i];
+                aiFish.update();
+                
+                if (checkCollision(playerFish, aiFish)) {
+                    if (playerFish.canEat(aiFish)) {
+                        aiFishes.splice(i, 1);
+                        score += 10;
+                        playerFish.eatenCount++;
+                        floatingTexts.push(new FloatingText(aiFish.x, aiFish.y, '+10'));
+                        
+                        spawnNewFish();
+                        
+                        if (playerFish.eatenCount >= playerFish.getEvolvedCount() && playerFish.level < 10) {
+                            playerFish.evolve();
+                        }
+                    } else if (playerFish.getSize() < aiFish.getSize()) {
+                        gameState = 'gameover';
+                    }
+                }
+            }
+            
+            for (let i = floatingTexts.length - 1; i >= 0; i--) {
+                floatingTexts[i].update();
+                if (floatingTexts[i].life <= 0) {
+                    floatingTexts.splice(i, 1);
+                }
+            }
+            
+            if (evolutionMessage) {
+                evolutionMessage.time--;
+                if (evolutionMessage.time <= 0) {
+                    evolutionMessage = null;
+                }
+            }
+        }
+        
+        function draw() {
+            drawBackground();
+            
+            decorations.forEach(d => d.draw());
+            bubbles.forEach(b => b.draw());
+            
+            aiFishes.forEach(aiFish => aiFish.draw());
+            
+            playerFish.draw();
+            
+            floatingTexts.forEach(ft => ft.draw());
+            
+            drawUI();
+            
+            if (gameState === 'gameover') {
+                drawGameOver();
+            }
+        }
+        
+        function gameLoop() {
+            update();
+            draw();
+            requestAnimationFrame(gameLoop);
+        }
+        
+        canvas.addEventListener('mousemove', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            const scaleX = CANVAS_WIDTH / rect.width;
+            const scaleY = CANVAS_HEIGHT / rect.height;
+            mouseX = (e.clientX - rect.left) * scaleX;
+            mouseY = (e.clientY - rect.top) * scaleY;
+            
+            mouseX = Math.max(0, Math.min(CANVAS_WIDTH, mouseX));
+            mouseY = Math.max(0, Math.min(CANVAS_HEIGHT, mouseY));
+        });
+        
+        canvas.addEventListener('mouseleave', () => {
+        });
+        
+        canvas.addEventListener('click', () => {
+            if (gameState === 'gameover') {
+                initGame();
+            }
+        });
+        
+        initGame();
+        gameLoop();
+    </script>
+</body>
+</html>
