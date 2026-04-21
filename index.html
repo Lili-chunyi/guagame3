@@ -160,6 +160,9 @@
                 ctx.textAlign = 'center';
                 ctx.textBaseline = 'middle';
                 
+                ctx.shadowColor = 'rgba(255, 215, 0, 0.8)';
+                ctx.shadowBlur = 25;
+                
                 const flip = mouseX < this.x;
                 
                 ctx.save();
@@ -170,12 +173,6 @@
                 ctx.fillText(this.getEmoji(), 0, 0);
                 ctx.restore();
                 
-                ctx.shadowColor = 'rgba(255, 255, 255, 0.3)';
-                ctx.shadowBlur = 15;
-                ctx.fillStyle = 'rgba(255, 255, 255, 0.1)';
-                ctx.beginPath();
-                ctx.arc(this.x, this.y + wobbleY, this.getRadius(), 0, Math.PI * 2);
-                ctx.fill();
                 ctx.shadowBlur = 0;
             }
             
